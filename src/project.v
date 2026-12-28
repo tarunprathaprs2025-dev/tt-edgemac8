@@ -1,27 +1,55 @@
-/*
- * Copyright (c) 2024 Your Name
- * SPDX-License-Identifier: Apache-2.0
- */
-
 `default_nettype none
 
-module tt_um_example (
-    input  wire [7:0] ui_in,    // Dedicated inputs
-    output wire [7:0] uo_out,   // Dedicated outputs
-    input  wire [7:0] uio_in,   // IOs: Input path
-    output wire [7:0] uio_out,  // IOs: Output path
-    output wire [7:0] uio_oe,   // IOs: Enable path (active high: 0=input, 1=output)
-    input  wire       ena,      // always 1 when the design is powered, so you can ignore it
-    input  wire       clk,      // clock
-    input  wire       rst_n     // reset_n - low to reset
+module tt_um_edgemac8 (
+    input  wire [7:0] ui_in,
+    output wire [7:0] uo_out,
+    input  wire [7:0] uio_in,
+    output wire [7:0] uio_out,
+    output wire [7:0] uio_oe,
+    input  wire       ena,
+    input  wire       clk,
+    input  wire       rst_n
 );
 
-  // All output pins must be assigned. If not used, assign to 0.
-  assign uo_out  = ui_in + uio_in;  // Example: ou_out is the sum of ui_in and uio_in
-  assign uio_out = 0;
-  assign uio_oe  = 0;
+    // Opcode is given on uio_in[1:0]
+    // 00 = LOAD_WEIGHT, 01 = MAC, 10 = ACTIVATE (ReLU), 11 = CLEAR
+    wire [1:0] opcode = uio_in[1:0];
 
-  // List all unused inputs to prevent warnings
-  wire _unused = &{ena, clk, rst_n, 1'b0};
+    reg signed [7:0]  weight;
+    reg signed [15:0] acc;
+    reg        [7:0]  result;
+
+    wire signed [15:0] product = weight * $signed(ui_in);
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            weight <= 8'sd0;
+            acc    <= 16'sd0;
+            result <= 8'd0;
+        end else if (ena) begin
+            case (opcode)
+                2'b00: weight <= $signed(ui_in);
+                2'b01: acc    <= acc + product;
+                2'b10: begin
+                    if (acc < 0)
+                        result <= 8'd0;
+                    else if (acc > 255)
+                        result <= 8'd255;
+                    else
+                        result <= acc[7:0];
+                end
+                2'b11: begin
+                    acc    <= 16'sd0;
+                    result <= 8'd0;
+                end
+            endcase
+        end
+    end
+
+    assign uo_out  = result;
+    assign uio_out = 8'b0;
+    assign uio_oe  = 8'b0;
+
+    wire _unused = &{uio_in[7:2], 1'b0};
 
 endmodule
