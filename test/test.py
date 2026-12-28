@@ -1,7 +1,7 @@
 import cocotb
 import random
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, RisingEdge, FallingEdge, Timer
 
 LOAD_WEIGHT = 0b00
 MAC         = 0b01
@@ -9,10 +9,11 @@ ACTIVATE    = 0b10
 CLEAR       = 0b11
 
 async def cycle(dut, opcode, data=0):
+    await FallingEdge(dut.clk)
     dut.uio_in.value = opcode
     dut.ui_in.value = data & 0xFF
     await RisingEdge(dut.clk)
-    await Timer(1, units="ns")
+    await Timer(1, unit="us")
 
 def expected_result(acc):
     if acc < 0:
@@ -25,7 +26,7 @@ def expected_result(acc):
 async def test_edgemac8(dut):
     dut._log.info("Start EdgeMAC-8 test")
 
-    clock = Clock(dut.clk, 10, units="us")
+    clock = Clock(dut.clk, 10, unit="us")
     cocotb.start_soon(clock.start())
 
     # Reset
