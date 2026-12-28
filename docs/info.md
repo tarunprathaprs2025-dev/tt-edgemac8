@@ -1,20 +1,31 @@
-<!---
-
-This file is used to generate your project datasheet. Please fill in the information below and delete any unused
-sections.
-
-You can also include images in this folder and reference them in the markdown. Each image must be less than
-512 kb in size, and the combined size of all images must be less than 1 MB.
--->
-
 ## How it works
 
-Explain how your project works
+EdgeMAC-8 is an INT8 multiply-accumulate accelerator for edge AI inference.
+It stores one signed 8-bit weight, multiplies it with a stream of signed
+8-bit input values, and accumulates the products in a 16-bit accumulator.
+A ReLU activation with saturation to 255 produces the final 8-bit result.
+
+The operation is selected by a 2-bit opcode on uio[1:0]:
+
+- 00: LOAD_WEIGHT - store the value on ui_in as the weight
+- 01: MAC - acc = acc + weight * ui_in
+- 10: ACTIVATE - apply ReLU and saturation, output on uo_out
+- 11: CLEAR - reset the accumulator and result to zero
 
 ## How to test
 
-Explain how to use your project
+1. Apply reset (rst_n = 0), then release it.
+2. Set opcode to 11 (CLEAR) for one clock cycle.
+3. Set ui_in = 3 and opcode to 00 (LOAD_WEIGHT) for one clock cycle.
+4. Set ui_in = 4 and opcode to 01 (MAC) for one clock cycle.
+5. Set ui_in = 5 and opcode to 01 (MAC) for one clock cycle.
+6. Set opcode to 10 (ACTIVATE) for one clock cycle.
+7. The output uo_out should read 27, since 3*4 + 3*5 = 27.
+
+The design is verified with a self-checking cocotb testbench that runs
+directed tests for ReLU and saturation, plus 100 randomized tests checked
+against a Python reference model.
 
 ## External hardware
 
-List external hardware used in your project (e.g. PMOD, LED display, etc), if any
+None. The design uses only the standard Tiny Tapeout pins.
