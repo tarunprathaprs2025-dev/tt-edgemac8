@@ -1,21 +1,34 @@
-# SPDX-FileCopyrightText: © 2024 Tiny Tapeout
-# SPDX-License-Identifier: Apache-2.0
-
 import cocotb
+import random
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, RisingEdge, Timer
 
+LOAD_WEIGHT = 0b00
+MAC         = 0b01
+ACTIVATE    = 0b10
+CLEAR       = 0b11
+
+async def cycle(dut, opcode, data=0):
+    dut.uio_in.value = opcode
+    dut.ui_in.value = data & 0xFF
+    await RisingEdge(dut.clk)
+    await Timer(1, units="ns")
+
+def expected_result(acc):
+    if acc < 0:
+        return 0
+    if acc > 255:
+        return 255
+    return acc
 
 @cocotb.test()
-async def test_project(dut):
-    dut._log.info("Start")
+async def test_edgemac8(dut):
+    dut._log.info("Start EdgeMAC-8 test")
 
-    # Set the clock period to 10 us (100 KHz)
-    clock = Clock(dut.clk, 10, unit="us")
+    clock = Clock(dut.clk, 10, units="us")
     cocotb.start_soon(clock.start())
 
     # Reset
-    dut._log.info("Reset")
     dut.ena.value = 1
     dut.ui_in.value = 0
     dut.uio_in.value = 0
@@ -23,18 +36,47 @@ async def test_project(dut):
     await ClockCycles(dut.clk, 10)
     dut.rst_n.value = 1
 
-    dut._log.info("Test project behavior")
+    # Test 1: 3*4 + 3*5 = 27
+    await cycle(dut, CLEAR)
+    await cycle(dut, LOAD_WEIGHT, 3)
+    await cycle(dut, MAC, 4)
+    await cycle(dut, MAC, 5)
+    await cycle(dut, ACTIVATE)
+    assert int(dut.uo_out.value) == 27, f"Test 1 failed: got {int(dut.uo_out.value)}"
+    dut._log.info("Test 1 passed: 3*4 + 3*5 = 27")
 
-    # Set the input values you want to test
-    dut.ui_in.value = 20
-    dut.uio_in.value = 30
+    # Test 2: negative result, ReLU must give 0
+    await cycle(dut, CLEAR)
+    await cycle(dut, LOAD_WEIGHT, -5)
+    await cycle(dut, MAC, 4)
+    await cycle(dut, ACTIVATE)
+    assert int(dut.uo_out.value) == 0, f"Test 2 failed: got {int(dut.uo_out.value)}"
+    dut._log.info("Test 2 passed: ReLU(-20) = 0")
 
-    # Wait for one clock cycle to see the output values
-    await ClockCycles(dut.clk, 1)
+    # Test 3: saturation, result must stop at 255
+    await cycle(dut, CLEAR)
+    await cycle(dut, LOAD_WEIGHT, 100)
+    await cycle(dut, MAC, 100)
+    await cycle(dut, ACTIVATE)
+    assert int(dut.uo_out.value) == 255, f"Test 3 failed: got {int(dut.uo_out.value)}"
+    dut._log.info("Test 3 passed: saturation at 255")
 
-    # The following assersion is just an example of how to check the output values.
-    # Change it to match the actual expected output of your module:
-    assert dut.uo_out.value == 50
+    # Test 4: 100 random tests, checked against a Python model
+    random.seed(42)
+    for i in range(100):
+        weight = random.randint(-128, 127)
+        data_values = [random.randint(-128, 127) for _ in range(4)]
+        acc = sum(weight * d for d in data_values)
 
-    # Keep testing the module by changing the input values, waiting for
-    # one or more clock cycles, and asserting the expected output values.
+        await cycle(dut, CLEAR)
+        await cycle(dut, LOAD_WEIGHT, weight)
+        for d in data_values:
+            await cycle(dut, MAC, d)
+        await cycle(dut, ACTIVATE)
+
+        got = int(dut.uo_out.value)
+        exp = expected_result(acc)
+        assert got == exp, f"Random test {i} failed: weight={weight} data={data_values} expected={exp} got={got}"
+
+    dut._log.info("All 100 random tests passed")
+    dut._log.info("EdgeMAC-8 verification complete")
