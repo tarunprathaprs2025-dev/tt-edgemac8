@@ -1,42 +1,62 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
+# EdgeMAC-8
 
-# Tiny Tapeout Verilog Project Template
+A signed INT8 multiply-accumulate (MAC) accelerator with ReLU activation
+and saturation, designed for a 1x1 Tiny Tapeout tile on the SkyWater
+SKY130 process.
 
-- [Read the documentation for project](docs/info.md)
+This is the core operation behind quantized neural network inference:
+accumulate weight x input products, then apply an activation function.
 
-## What is Tiny Tapeout?
+## How it works
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
+The design is controlled by a 2-bit opcode on `uio_in[1:0]`, with data
+on `ui_in[7:0]` and the result on `uo_out[7:0]`.
 
-To learn more and get started, visit https://tinytapeout.com.
+| Opcode | Operation   | Description                              |
+|--------|-------------|------------------------------------------|
+| 00     | LOAD_WEIGHT | Store `ui_in` as the signed INT8 weight  |
+| 01     | MAC         | `acc = acc + weight * ui_in`             |
+| 10     | ACTIVATE    | `uo_out = saturate(ReLU(acc))`           |
+| 11     | CLEAR       | Reset accumulator and output to 0        |
 
-## Set up your Verilog project
+### Example
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+    LOAD_WEIGHT 3     weight = 3
+    MAC 4             acc = 0 + 3*4 = 12
+    MAC 5             acc = 12 + 3*5 = 27
+    ACTIVATE          uo_out = 27 (0x1B)
 
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+## Architecture
 
-## Enable GitHub actions to build the results page
+- Signed 8x8 multiplier
+- 16-bit accumulator, wide enough for repeated MAC operations
+  without overflow during accumulation
+- ReLU activation: negative results become 0
+- Saturation: results above 127 are clamped to 127
 
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
+## Verification
 
-## Resources
+Verified with cocotb against a Python golden model:
 
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
+- Directed tests: basic MAC, ReLU on negative results,
+  saturation above 127, and clear
+- 100 randomized tests with random weights and inputs,
+  each checked against the Python model
+- The same testbench passes at gate level on the
+  synthesized netlist
 
-## What next?
+## Flow
 
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+Verilog RTL -> cocotb verification -> OpenLane synthesis,
+place and route -> tapeout-ready GDS on SKY130.
+All CI checks (test, docs, gds) pass.
+
+## Future work
+
+- Bias addition before activation
+- Zero-skipping for sparse inputs to save power
+- Wider datapath with multiple parallel MAC units
+
+## Author
+
+Tarun Prathap
