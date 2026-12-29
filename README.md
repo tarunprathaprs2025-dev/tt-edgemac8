@@ -59,4 +59,7 @@ All CI checks (test, docs, gds) pass.
 
 ## Author
 
-Tarun Prathap
+## Contributors
+
+- [Tarun Prathap](https://github.com/tarunprathaprs2025-dev)
+- [Nithish-kumar-28](https://github.com/Nithish-kumar-28)
